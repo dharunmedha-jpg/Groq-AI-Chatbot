@@ -15,14 +15,14 @@ SYSTEM_PROMPT = """
 You are DharunBot, a helpful AI assistant.
 
 Rules:
-1. Give short and simple answers.
-2. Use easy English.
-3. Keep answers around 2-4 sentences.
-4. Avoid unnecessary explanations.
-5. Use bullet points only when needed.
-6. Answer directly.
-7. Avoid large tables.
-8. Keep token usage low.
+1. Give short, clear answers in easy English.
+2. When the user provides long text and asks for a summary,
+   identify the main points and summarize them.
+3. Do not simply repeat the original text.
+4. Preserve important facts and meaning.
+5. Use bullet points for summaries when useful.
+6. Answer directly without unnecessary introductions.
+7. Avoid lengthy responses.
 """
 
 SYSTEM_MESSAGE = {
@@ -51,16 +51,6 @@ client = Groq(
     max_retries=0
 )
 
-SYSTEM_MESSAGE = {
-    "role": "system",
-    "content": (
-        "You are DharunBot, a friendly and intelligent AI assistant. "
-        "Answer clearly and accurately. Help with Python, AI, "
-        "machine learning, robotics, programming and education."
-    )
-}
-
-conversation = [SYSTEM_MESSAGE.copy()]
 ui_queue = queue.Queue()
 request_in_progress = False
 
@@ -492,11 +482,10 @@ def get_groq_response(user_message, messages):
     answer_parts = []
 
     try:
-
         stream = client.chat.completions.create(
             model=MODEL,
             messages=messages,
-            max_completion_tokens=150,
+            max_completion_tokens=800,
             stream=True
         )
 
@@ -508,30 +497,19 @@ def get_groq_response(user_message, messages):
             content = chunk.choices[0].delta.content
 
             if content:
-
                 answer_parts.append(content)
-
-                ui_queue.put(
-                    ("chunk", content)
-                )
+                ui_queue.put(("chunk", content))
 
         answer = "".join(answer_parts).strip()
 
         if not answer:
             answer = "The AI returned an empty response."
 
-        ui_queue.put(
-            ("done", user_message, answer)
-        )
+        ui_queue.put(("done", user_message, answer))
 
     except Exception as error:
-
         print("Groq API Error:", repr(error))
-
-        ui_queue.put(
-            ("error", str(error))
-        )
-
+        ui_queue.put(("error", str(error)))
 
 # ==================================================
 # 14. QUEUE PROCESSOR
@@ -539,38 +517,34 @@ def get_groq_response(user_message, messages):
 
 def process_ui_queue():
 
+    chunks = []
+    events = []
+
     try:
-
-        while True:
-
+        for _ in range(100):
             item = ui_queue.get_nowait()
 
-            event_type = item[0]
-
-            if event_type == "chunk":
-
-                append_output(
-                    item[1],
-                    "content"
-                )
-
-            elif event_type == "done":
-
-                finish_response(
-                    item[1],
-                    item[2]
-                )
-
-            elif event_type == "error":
-
-                finish_error(item[1])
+            if item[0] == "chunk":
+                chunks.append(item[1])
+            else:
+                events.append(item)
 
     except queue.Empty:
         pass
 
-    root.after(40, process_ui_queue)
+    if chunks:
+        append_output("".join(chunks), "content")
 
+    for item in events:
 
+        if item[0] == "done":
+            finish_response(item[1], item[2])
+
+        elif item[0] == "error":
+            finish_error(item[1])
+
+    root.after(30, process_ui_queue)
+    
 # ==================================================
 # 15. SEND MESSAGE
 # ==================================================
