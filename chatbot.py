@@ -1,4 +1,6 @@
 import os
+import json
+import uuid
 import tkinter as tk
 from tkinter import ttk, messagebox
 from pathlib import Path
@@ -31,6 +33,101 @@ SYSTEM_MESSAGE = {
 }
 
 conversation = [SYSTEM_MESSAGE.copy()]
+
+# Chat history is stored beside chatbot.py.
+CHAT_HISTORY_FILE = Path(__file__).resolve().parent / "chat_history.json"
+chat_history = []
+current_chat_id = None
+
+
+
+def load_chat_history():
+    """Load chat history without duplicate sessions."""
+    global chat_history
+
+    try:
+        if CHAT_HISTORY_FILE.exists():
+            with open(CHAT_HISTORY_FILE, "r", encoding="utf-8") as file:
+                data = json.load(file)
+
+            if isinstance(data, list):
+                unique_chats = {}
+                for item in data:
+                    if (
+                        isinstance(item, dict)
+                        and isinstance(item.get("messages"), list)
+                        and item.get("id")
+                    ):
+                        unique_chats[item["id"]] = item
+
+                chat_history = list(unique_chats.values())
+                save_chat_history()
+
+    except (OSError, json.JSONDecodeError) as error:
+        print("Could not load chat history:", error)
+        chat_history = []
+
+
+
+def save_chat_history():
+    """Save all chat sessions to the JSON history file."""
+    try:
+        with open(CHAT_HISTORY_FILE, "w", encoding="utf-8") as file:
+            json.dump(chat_history, file, ensure_ascii=False, indent=2)
+    except OSError as error:
+        print("Could not save chat history:", error)
+
+
+
+def save_current_chat():
+    """Create or update the currently open chat in saved history."""
+    global current_chat_id
+
+    messages = [
+        message.copy()
+        for message in conversation
+        if message.get("role") in ("user", "assistant")
+    ]
+
+    if not any(message["role"] == "user" for message in messages):
+        return
+
+    first_user_message = next(
+        message["content"] for message in messages
+        if message["role"] == "user"
+    )
+
+    title = first_user_message.replace("\n", " ").strip()
+
+    if len(title) > 30:
+        title = title[:27] + "..."
+
+    if current_chat_id is None:
+        current_chat_id = uuid.uuid4().hex
+
+    existing_chat = next(
+        (item for item in chat_history
+         if item.get("id") == current_chat_id),
+        None
+    )
+
+    chat_item = {
+        "id": current_chat_id,
+        "title": title or "New Chat",
+        "messages": messages
+    }
+
+    if existing_chat:
+        chat_history.remove(existing_chat)
+
+    # Add the conversation only once
+    chat_history.insert(0, chat_item)
+
+    save_chat_history()
+
+    if "history_list_frame" in globals():
+        refresh_history_list()
+
 
 # Load .env from the chatbot.py folder
 env_path = Path(__file__).resolve().parent / ".env"
@@ -120,12 +217,14 @@ tk.Label(
 
 def clear_chat():
 
-    global conversation
+    global conversation, current_chat_id
 
     if request_in_progress:
         return
 
+    save_current_chat()
     conversation = [SYSTEM_MESSAGE.copy()]
+    current_chat_id = None
 
     chat_area.config(state=tk.NORMAL)
     chat_area.delete("1.0", tk.END)
@@ -158,6 +257,80 @@ new_chat_button.pack(
     pady=10,
     ipady=12
 )
+
+# Chat history section
+tk.Label(
+    sidebar,
+    text="RECENT CHATS",
+    font=("Segoe UI", 9, "bold"),
+    fg=GREY,
+    bg=SIDEBAR
+).pack(anchor="w", padx=20, pady=(18, 8))
+
+history_list_frame = tk.Frame(sidebar, bg=SIDEBAR)
+history_list_frame.pack(fill="both", expand=True, padx=10)
+
+def refresh_history_list():
+    """Refresh the clickable list of saved conversations."""
+    for widget in history_list_frame.winfo_children():
+        widget.destroy()
+
+    for chat in chat_history[:12]:
+        chat_id = chat.get("id")
+        title = chat.get("title", "Previous Chat")
+
+        history_button = tk.Button(
+            history_list_frame,
+            text="  " + title,
+            font=("Segoe UI", 9),
+            bg=SIDEBAR,
+            fg=WHITE,
+            activebackground=CARD,
+            activeforeground=WHITE,
+            relief="flat",
+            anchor="w",
+            cursor="hand2",
+            command=lambda selected_id=chat_id: open_chat(selected_id)
+        )
+        history_button.pack(fill="x", padx=4, pady=2)
+
+def open_chat(chat_id):
+    """Open a previously saved conversation."""
+    global conversation, current_chat_id
+
+    if request_in_progress:
+        return
+
+    save_current_chat()
+
+    selected_chat = next(
+        (item for item in chat_history if item.get("id") == chat_id),
+        None
+    )
+
+    if not selected_chat:
+        return
+
+    current_chat_id = chat_id
+    conversation = [SYSTEM_MESSAGE.copy()] + [
+        message.copy()
+        for message in selected_chat.get("messages", [])
+        if message.get("role") in ("user", "assistant")
+    ]
+
+    chat_area.config(state=tk.NORMAL)
+    chat_area.delete("1.0", tk.END)
+    chat_area.config(state=tk.DISABLED)
+
+    if len(conversation) == 1:
+        welcome_message()
+    else:
+        for message in conversation[1:]:
+            add_message(message["role"], message["content"])
+
+    status_label.config(text="● Online", fg=GREEN)
+
+refresh_history_list()
 
 # Sidebar bottom
 
@@ -432,6 +605,8 @@ def finish_response(user_message, answer):
         "content": answer
     })
 
+    save_current_chat()
+
     if len(conversation) > 21:
         del conversation[1:3]
 
@@ -573,6 +748,16 @@ def send_message(event=None):
     if browser_result:
 
         add_message("assistant", browser_result)
+
+        conversation.append({
+            "role": "user",
+            "content": message
+        })
+        conversation.append({
+            "role": "assistant",
+            "content": browser_result
+        })
+        save_current_chat()
 
         status_label.config(
             text="● Online",
