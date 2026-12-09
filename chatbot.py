@@ -11,6 +11,26 @@ from urllib.parse import urlparse
 from tkinter import scrolledtext
 from urllib.parse import quote_plus
 
+SYSTEM_PROMPT = """
+You are DharunBot, a helpful AI assistant.
+
+Rules:
+1. Give short and simple answers.
+2. Use easy English.
+3. Keep answers around 2-4 sentences.
+4. Avoid unnecessary explanations.
+5. Use bullet points only when needed.
+6. Answer directly.
+7. Avoid large tables.
+8. Keep token usage low.
+"""
+
+SYSTEM_MESSAGE = {
+    "role": "system",
+    "content": SYSTEM_PROMPT
+}
+
+conversation = [SYSTEM_MESSAGE.copy()]
 
 # Load .env from the chatbot.py folder
 env_path = Path(__file__).resolve().parent / ".env"
@@ -476,7 +496,7 @@ def get_groq_response(user_message, messages):
         stream = client.chat.completions.create(
             model=MODEL,
             messages=messages,
-            max_completion_tokens=1024,
+            max_completion_tokens=150,
             stream=True
         )
 
