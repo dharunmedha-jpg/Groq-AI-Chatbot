@@ -1,176 +1,63 @@
-
-import tkinter as tk
-from tkinter import scrolledtext
-import threading
 import os
-import webbrowser
-import queue
-
-from urllib.parse import quote_plus, urlparse
+import tkinter as tk
+from tkinter import ttk, messagebox
+from pathlib import Path
+from dotenv import load_dotenv
 from groq import Groq
+import queue
+import threading
+import webbrowser
+from urllib.parse import urlparse
+from tkinter import scrolledtext
+from urllib.parse import quote_plus
 
 
-# ==================================================
-# 1. GROQ CONFIGURATION
-# ==================================================
+# Load .env from the chatbot.py folder
+env_path = Path(__file__).resolve().parent / ".env"
+load_dotenv(dotenv_path=env_path, override=True)
 
-API_KEY = os.environ.get("GROQ_API_KEY")
+API_KEY = os.getenv("GROQ_API_KEY")
+
+if not API_KEY:
+    raise ValueError("GROQ_API_KEY not found in .env file!")
+
+client = Groq(api_key=API_KEY)
 
 MODEL = "openai/gpt-oss-20b"
 
-client = None
+client = Groq(
+    api_key=API_KEY,
+    timeout=45.0,
+    max_retries=0
+)
 
-if API_KEY:
-    client = Groq(
-        api_key=API_KEY,
-        timeout=45.0,
-        max_retries=0
+SYSTEM_MESSAGE = {
+    "role": "system",
+    "content": (
+        "You are DharunBot, a friendly and intelligent AI assistant. "
+        "Answer clearly and accurately. Help with Python, AI, "
+        "machine learning, robotics, programming and education."
     )
+}
 
-
-conversation = [
-    {
-        "role": "system",
-        "content": (
-            "You are DharunBot, a friendly and intelligent AI assistant. "
-            "Answer clearly and accurately. Help users with Python, AI, "
-            "machine learning, robotics, programming, education and "
-            "general questions. Give practical examples when useful."
-        )
-    }
-]
-
-
+conversation = [SYSTEM_MESSAGE.copy()]
+ui_queue = queue.Queue()
 request_in_progress = False
 
-# Queue transfers background worker results safely to Tkinter.
-ui_queue = queue.Queue()
-
 
 # ==================================================
-# 2. UNIVERSAL BROWSER FEATURE
+# 2. COLORS
 # ==================================================
 
-def handle_browser_command(message):
-
-    command = message.strip()
-
-    prefixes = [
-        "open ",
-        "launch ",
-        "visit ",
-        "go to "
-    ]
-
-    website_name = None
-
-    for prefix in prefixes:
-
-        if command.lower().startswith(prefix):
-
-            website_name = command[len(prefix):].strip()
-            break
-
-    if not website_name:
-        return None
-
-    if not website_name:
-        return None
-
-    # Reject unsafe URL schemes.
-    if website_name.lower().startswith(
-        ("javascript:", "file:", "data:")
-    ):
-        return "This type of website address is not supported."
-
-    # Direct URL supplied by the user.
-    if website_name.lower().startswith(("http://", "https://")):
-
-        parsed = urlparse(website_name)
-
-        if not parsed.hostname:
-            return "Please provide a valid website URL."
-
-        if parsed.username or parsed.password:
-            return "URLs containing embedded login credentials are not supported."
-
-        url = website_name
-
-        try:
-
-            opened = webbrowser.open_new_tab(url)
-
-            if opened:
-                return (
-                    "Opening website!\n"
-                    "URL: " + url
-                )
-
-            return (
-                "Could not confirm browser opening.\n"
-                "URL: " + url
-            )
-
-        except Exception as error:
-
-            return "Browser error: " + str(error)
-
-    # Direct domain supplied, such as youtube.com.
-    if (
-        " " not in website_name
-        and "." in website_name
-        and "/" not in website_name
-    ):
-
-        url = "https://" + website_name
-
-        parsed = urlparse(url)
-
-        if not parsed.hostname:
-            return "Invalid website address."
-
-        try:
-
-            opened = webbrowser.open_new_tab(url)
-
-            if opened:
-                return (
-                    "Opening website!\n"
-                    "URL: " + url
-                )
-
-            return "Could not confirm browser opening: " + url
-
-        except Exception as error:
-
-            return "Browser error: " + str(error)
-
-    # Website name supplied.
-    # Search for the official website using Google.
-    search_url = (
-        "https://www.google.com/search?q="
-        + quote_plus(website_name + " official website")
-    )
-
-    try:
-
-        opened = webbrowser.open_new_tab(search_url)
-
-        if opened:
-            return (
-                "Searching for: " + website_name + "\n"
-                "Google search results opened in your browser.\n"
-                "Search URL: " + search_url
-            )
-
-        return (
-            "Could not confirm browser opening.\n"
-            "Search URL: " + search_url
-        )
-
-    except Exception as error:
-
-        return "Browser error: " + str(error)
+BG = "#10111B"
+SIDEBAR = "#171827"
+CARD = "#202235"
+INPUT_BG = "#292B40"
+BLUE = "#5578FF"
+PURPLE = "#925CFF"
+WHITE = "#FFFFFF"
+GREY = "#A1A5B7"
+GREEN = "#45D6A5"
 
 
 # ==================================================
@@ -178,227 +65,347 @@ def handle_browser_command(message):
 # ==================================================
 
 root = tk.Tk()
-
 root.title("DharunBot - AI Assistant")
-root.geometry("900x700")
-root.minsize(600, 480)
+root.geometry("1100x720")
+root.minsize(800, 550)
+root.configure(bg=BG)
 
-root.configure(bg="#171717")
-
-
-# ==================================================
-# 4. GRID LAYOUT CONFIGURATION
-# ==================================================
-
-root.grid_columnconfigure(0, weight=1)
-
-# Only the chat output expands vertically.
-root.grid_rowconfigure(2, weight=1)
+root.grid_columnconfigure(1, weight=1)
+root.grid_rowconfigure(0, weight=1)
 
 
 # ==================================================
-# 5. HEADING
+# 4. SIDEBAR
 # ==================================================
 
-heading = tk.Label(
+sidebar = tk.Frame(
     root,
-    text="DharunBot",
-    font=("Arial", 27, "bold"),
-    bg="#171717",
-    fg="#60A5FA"
+    bg=SIDEBAR,
+    width=235
 )
 
-heading.grid(
+sidebar.grid(row=0, column=0, sticky="ns")
+sidebar.grid_propagate(False)
+
+tk.Label(
+    sidebar,
+    text="✦ DharunBot",
+    font=("Segoe UI", 23, "bold"),
+    fg=WHITE,
+    bg=SIDEBAR
+).pack(pady=(30, 5))
+
+tk.Label(
+    sidebar,
+    text="YOUR AI COMPANION",
+    font=("Segoe UI", 9, "bold"),
+    fg=GREY,
+    bg=SIDEBAR
+).pack(pady=(0, 30))
+
+
+# ==================================================
+# 5. NEW CHAT FUNCTION
+# ==================================================
+
+def clear_chat():
+
+    global conversation
+
+    if request_in_progress:
+        return
+
+    conversation = [SYSTEM_MESSAGE.copy()]
+
+    chat_area.config(state=tk.NORMAL)
+    chat_area.delete("1.0", tk.END)
+    chat_area.config(state=tk.DISABLED)
+
+    welcome_message()
+
+    status_label.config(
+        text="● Online",
+        fg=GREEN
+    )
+
+
+new_chat_button = tk.Button(
+    sidebar,
+    text="＋  New Chat",
+    font=("Segoe UI", 12, "bold"),
+    bg=BLUE,
+    fg=WHITE,
+    activebackground=PURPLE,
+    activeforeground=WHITE,
+    relief="flat",
+    cursor="hand2",
+    command=clear_chat
+)
+
+new_chat_button.pack(
+    fill="x",
+    padx=18,
+    pady=10,
+    ipady=12
+)
+
+# Sidebar bottom
+
+tk.Frame(
+    sidebar,
+    bg="#303247",
+    height=1
+).pack(fill="x", padx=15, pady=25)
+
+
+tk.Label(
+    sidebar,
+    text="✦ Powered by Groq AI",
+    font=("Segoe UI", 10),
+    fg=GREY,
+    bg=SIDEBAR
+).pack(side="bottom", pady=25)
+
+
+# ==================================================
+# 6. MAIN CHAT AREA
+# ==================================================
+
+main = tk.Frame(root, bg=BG)
+
+main.grid(
+    row=0,
+    column=1,
+    sticky="nsew"
+)
+
+main.grid_columnconfigure(0, weight=1)
+main.grid_rowconfigure(1, weight=1)
+
+
+# ==================================================
+# 7. HEADER
+# ==================================================
+
+header = tk.Frame(
+    main,
+    bg=BG,
+    height=85
+)
+
+header.grid(
     row=0,
     column=0,
-    pady=(15, 3)
+    sticky="ew",
+    padx=30,
+    pady=15
 )
 
+header.grid_propagate(False)
 
-subtitle = tk.Label(
-    root,
-    text="Your Personal AI Assistant",
-    font=("Arial", 11),
-    bg="#171717",
-    fg="#999999"
+
+tk.Label(
+    header,
+    text="DharunBot",
+    font=("Segoe UI", 23, "bold"),
+    fg=WHITE,
+    bg=BG
+).pack(anchor="w")
+
+
+status_label = tk.Label(
+    header,
+    text="● Online  |  Powered by Groq AI",
+    font=("Segoe UI", 10),
+    fg=GREEN,
+    bg=BG
 )
 
-subtitle.grid(
+status_label.pack(anchor="w", pady=5)
+
+
+# ==================================================
+# 8. CHAT DISPLAY
+# ==================================================
+
+chat_frame = tk.Frame(
+    main,
+    bg=CARD
+)
+
+chat_frame.grid(
     row=1,
     column=0,
-    pady=(0, 10)
-)
-
-
-# ==================================================
-# 6. CHAT OUTPUT
-# ==================================================
-
-output = scrolledtext.ScrolledText(
-    root,
-    wrap=tk.WORD,
-    font=("Arial", 12),
-    bg="#242424",
-    fg="white",
-    insertbackground="white",
-    relief="flat",
-    padx=15,
-    pady=15,
-    state=tk.DISABLED
-)
-
-output.grid(
-    row=2,
-    column=0,
     sticky="nsew",
-    padx=20,
+    padx=25,
     pady=5
 )
 
-
-# Welcome message
-output.config(state=tk.NORMAL)
-
-output.insert(
-    tk.END,
-    "DharunBot: Hello! Welcome to DharunBot.\n"
-    "Ask me anything. How can I help you today?\n\n"
-    "You can also tell me to open any website!\n\n"
-)
-
-output.config(state=tk.DISABLED)
+chat_frame.grid_rowconfigure(0, weight=1)
+chat_frame.grid_columnconfigure(0, weight=1)
 
 
-# ==================================================
-# 7. STATUS LABEL
-# ==================================================
-
-status_label = tk.Label(
-    root,
-    text="Ready",
-    font=("Arial", 10),
-    bg="#171717",
-    fg="#60A5FA"
-)
-
-status_label.grid(
-    row=3,
-    column=0,
-    sticky="w",
+chat_area = scrolledtext.ScrolledText(
+    chat_frame,
+    font=("Segoe UI", 12),
+    bg=CARD,
+    fg=WHITE,
+    insertbackground=WHITE,
+    relief="flat",
+    wrap="word",
     padx=25,
-    pady=(5, 0)
+    pady=20,
+    state=tk.DISABLED
 )
 
-
-# ==================================================
-# 8. FIXED INPUT FRAME
-# ==================================================
-
-input_frame = tk.Frame(
-    root,
-    bg="#171717"
-)
-
-input_frame.grid(
-    row=4,
-    column=0,
-    sticky="ew",
-    padx=20,
-    pady=(8, 18)
-)
-
-input_frame.grid_columnconfigure(0, weight=1)
-
-
-# ==================================================
-# 9. INPUT BOX
-# ==================================================
-
-placeholder = "Type a message..."
-
-input_box = tk.Entry(
-    input_frame,
-    font=("Arial", 14),
-    bg="#303030",
-    fg="#999999",
-    insertbackground="white",
-    relief="flat",
-    bd=0
-)
-
-input_box.grid(
+chat_area.grid(
     row=0,
     column=0,
-    sticky="ew",
-    ipady=14,
-    padx=(0, 10)
+    sticky="nsew"
 )
 
-input_box.insert(0, placeholder)
 
+# Message styles
 
-def remove_placeholder(event=None):
-
-    if input_box.get() == placeholder:
-
-        input_box.delete(0, tk.END)
-        input_box.config(fg="white")
-
-
-def add_placeholder(event=None):
-
-    if not input_box.get().strip():
-
-        input_box.delete(0, tk.END)
-        input_box.insert(0, placeholder)
-        input_box.config(fg="#999999")
-
-
-input_box.bind("<FocusIn>", remove_placeholder)
-input_box.bind("<FocusOut>", add_placeholder)
-
-
-# ==================================================
-# 10. SEND BUTTON
-# ==================================================
-
-send_button = tk.Button(
-    input_frame,
-    text="Send ➤",
-    font=("Arial", 12, "bold"),
-    bg="#2563EB",
-    fg="white",
-    activebackground="#1D4ED8",
-    activeforeground="white",
-    relief="flat",
-    padx=22,
-    pady=12,
-    cursor="hand2"
+chat_area.tag_config(
+    "user",
+    foreground="#79A1FF",
+    font=("Segoe UI", 12, "bold"),
+    spacing1=12
 )
 
-send_button.grid(
-    row=0,
-    column=1
+chat_area.tag_config(
+    "assistant",
+    foreground="#B69AFF",
+    font=("Segoe UI", 12, "bold"),
+    spacing1=12
+)
+
+chat_area.tag_config(
+    "content",
+    foreground=WHITE,
+    font=("Segoe UI", 11),
+    spacing3=12
 )
 
 
 # ==================================================
-# 11. OUTPUT HELPER
+# 9. MESSAGE FUNCTIONS
 # ==================================================
 
-def append_output(message):
+def append_output(text, tag="content"):
 
-    output.config(state=tk.NORMAL)
+    chat_area.config(state=tk.NORMAL)
 
-    output.insert(tk.END, message)
+    chat_area.insert(
+        tk.END,
+        text,
+        tag
+    )
 
-    output.config(state=tk.DISABLED)
+    chat_area.see(tk.END)
 
-    output.see(tk.END)
+    chat_area.config(state=tk.DISABLED)
+
+
+def add_message(sender, message):
+
+    if sender == "user":
+
+        append_output("YOU\n", "user")
+
+    else:
+
+        append_output("✦ DHARUNBOT\n", "assistant")
+
+    append_output(message + "\n\n", "content")
+
+
+def welcome_message():
+
+    add_message(
+        "assistant",
+        "Hello! Welcome to DharunBot.\n\n"
+        "I'm your personal AI assistant. "
+        "How can I help you today?\n\n"
+        "You can ask questions about AI, Python, "
+        "programming and much more!"
+    )
+
+
+welcome_message()
 
 
 # ==================================================
-# 12. RESPONSE COMPLETED
+# 10. BROWSER COMMAND
+# ==================================================
+
+def handle_browser_command(message):
+
+    command = message.strip()
+
+    prefixes = ["open ", "launch ", "visit ", "go to "]
+
+    website = None
+
+    for prefix in prefixes:
+
+        if command.lower().startswith(prefix):
+
+            website = command[len(prefix):].strip()
+            break
+
+    if not website:
+        return None
+
+    if website.lower().startswith(
+        ("javascript:", "file:", "data:")
+    ):
+        return "This website address is not supported."
+
+    if website.startswith(("http://", "https://")):
+
+        parsed = urlparse(website)
+
+        if not parsed.hostname:
+            return "Invalid website URL."
+
+        if parsed.username or parsed.password:
+            return "URLs containing login credentials are not supported."
+
+        url = website
+
+    elif (
+        " " not in website
+        and "." in website
+        and "/" not in website
+    ):
+
+        url = "https://" + website
+
+    else:
+
+        url = (
+            "https://www.google.com/search?q="
+            + quote_plus(website + " official website")
+        )
+
+    try:
+
+        opened = webbrowser.open_new_tab(url)
+
+        if opened:
+            return "Opening website!\n" + url
+
+        return "Could not confirm browser opening.\n" + url
+
+    except Exception as error:
+
+        return "Browser error: " + str(error)
+
+
+# ==================================================
+# 11. RESPONSE COMPLETED
 # ==================================================
 
 def finish_response(user_message, answer):
@@ -415,7 +422,6 @@ def finish_response(user_message, answer):
         "content": answer
     })
 
-    # Keep recent conversation history.
     if len(conversation) > 21:
         del conversation[1:3]
 
@@ -424,13 +430,17 @@ def finish_response(user_message, answer):
     request_in_progress = False
 
     send_button.config(state=tk.NORMAL)
-    input_box.config(state=tk.NORMAL)
 
-    status_label.config(text="Ready")
+    status_label.config(
+        text="● Online",
+        fg=GREEN
+    )
+
+    input_box.focus_set()
 
 
 # ==================================================
-# 13. ERROR HANDLING
+# 12. ERROR HANDLING
 # ==================================================
 
 def finish_error(error_message):
@@ -438,21 +448,23 @@ def finish_error(error_message):
     global request_in_progress
 
     append_output(
-        "\n\nDharunBot Error: "
-        + error_message
-        + "\n\n"
+        "\n\nError: " + error_message + "\n\n"
     )
 
     request_in_progress = False
 
     send_button.config(state=tk.NORMAL)
-    input_box.config(state=tk.NORMAL)
 
-    status_label.config(text="Ready")
+    status_label.config(
+        text="● Error occurred",
+        fg="#FF7070"
+    )
+
+    input_box.focus_set()
 
 
 # ==================================================
-# 14. GROQ STREAMING
+# 13. GROQ STREAMING
 # ==================================================
 
 def get_groq_response(user_message, messages):
@@ -479,8 +491,9 @@ def get_groq_response(user_message, messages):
 
                 answer_parts.append(content)
 
-                # Send text to the main Tkinter thread.
-                ui_queue.put(("chunk", content))
+                ui_queue.put(
+                    ("chunk", content)
+                )
 
         answer = "".join(answer_parts).strip()
 
@@ -501,12 +514,10 @@ def get_groq_response(user_message, messages):
 
 
 # ==================================================
-# 15. QUEUE PROCESSOR
+# 14. QUEUE PROCESSOR
 # ==================================================
 
 def process_ui_queue():
-
-    global request_in_progress
 
     try:
 
@@ -518,35 +529,30 @@ def process_ui_queue():
 
             if event_type == "chunk":
 
-                content = item[1]
-
-                append_output(content)
+                append_output(
+                    item[1],
+                    "content"
+                )
 
             elif event_type == "done":
 
-                user_message = item[1]
-                answer = item[2]
-
                 finish_response(
-                    user_message,
-                    answer
+                    item[1],
+                    item[2]
                 )
 
             elif event_type == "error":
 
-                error_message = item[1]
-
-                finish_error(error_message)
+                finish_error(item[1])
 
     except queue.Empty:
         pass
 
-    # Check again after 40 milliseconds.
     root.after(40, process_ui_queue)
 
 
 # ==================================================
-# 16. SEND MESSAGE
+# 15. SEND MESSAGE
 # ==================================================
 
 def send_message(event=None):
@@ -555,54 +561,43 @@ def send_message(event=None):
 
     message = input_box.get().strip()
 
-    if not message or message == placeholder:
+    if not message or message == PLACEHOLDER:
         return "break"
 
-    # Avoid simultaneous Groq requests.
     if request_in_progress:
         return "break"
 
-    append_output(
-        "You: " + message + "\n\n"
-    )
+    add_message("user", message)
 
-    # ------------------------------------------
-    # CHECK UNIVERSAL BROWSER COMMAND
-    # ------------------------------------------
+    input_box.delete(0, tk.END)
+    input_box.config(fg=WHITE)
+
+    # Browser command
 
     browser_result = handle_browser_command(message)
 
     if browser_result:
 
-        append_output(
-            "DharunBot: "
-            + browser_result
-            + "\n\n"
+        add_message("assistant", browser_result)
+
+        status_label.config(
+            text="● Online",
+            fg=GREEN
         )
-
-        input_box.delete(0, tk.END)
-        input_box.config(fg="white")
-
-        status_label.config(text="Ready")
 
         return "break"
 
-    # ------------------------------------------
-    # CHECK API KEY
-    # ------------------------------------------
+    # Check API key
 
-    if client is None:
+    if not API_KEY or API_KEY == "YOUR_NEW_GROQ_API_KEY":
 
         finish_error(
-            "Groq API key missing. "
-            "Set GROQ_API_KEY in PowerShell."
+            "Please add your Groq API key in Section 1."
         )
 
         return "break"
 
-    # ------------------------------------------
-    # PREPARE AI REQUEST
-    # ------------------------------------------
+    # Prepare request
 
     messages = conversation.copy()
 
@@ -611,24 +606,17 @@ def send_message(event=None):
         "content": message
     })
 
-    append_output("DharunBot: ")
-
-    input_box.delete(0, tk.END)
-    input_box.config(fg="white")
-
-    # Keep the textbox enabled and visible.
-    input_box.config(state=tk.NORMAL)
-
-    # Only disable the Send button.
-    send_button.config(state=tk.DISABLED)
+    append_output("✦ DHARUNBOT\n", "assistant")
 
     request_in_progress = True
 
+    send_button.config(state=tk.DISABLED)
+
     status_label.config(
-        text="DharunBot is responding..."
+        text="● DharunBot is thinking...",
+        fg="#F5C66A"
     )
 
-    # Run Groq request in background.
     threading.Thread(
         target=get_groq_response,
         args=(message, messages),
@@ -638,34 +626,125 @@ def send_message(event=None):
     return "break"
 
 
-# Connect button and Enter key.
-send_button.config(command=send_message)
+# ==================================================
+# 16. INPUT AREA
+# ==================================================
 
-input_box.bind(
-    "<Return>",
-    send_message
+bottom = tk.Frame(
+    main,
+    bg=BG
+)
+
+bottom.grid(
+    row=2,
+    column=0,
+    sticky="ew",
+    padx=25,
+    pady=18
+)
+
+bottom.grid_columnconfigure(0, weight=1)
+
+
+PLACEHOLDER = "Type a message..."
+
+
+input_box = tk.Entry(
+    bottom,
+    font=("Segoe UI", 13),
+    bg=INPUT_BG,
+    fg=GREY,
+    insertbackground=WHITE,
+    relief="flat",
+    bd=0
+)
+
+input_box.grid(
+    row=0,
+    column=0,
+    sticky="ew",
+    ipady=16,
+    padx=(0, 12)
+)
+
+input_box.insert(0, PLACEHOLDER)
+
+
+# Placeholder handling
+
+def remove_placeholder(event=None):
+
+    if input_box.get() == PLACEHOLDER:
+
+        input_box.delete(0, tk.END)
+
+        input_box.config(fg=WHITE)
+
+
+def add_placeholder(event=None):
+
+    if not input_box.get().strip():
+
+        input_box.delete(0, tk.END)
+
+        input_box.insert(0, PLACEHOLDER)
+
+        input_box.config(fg=GREY)
+
+
+input_box.bind("<FocusIn>", remove_placeholder)
+input_box.bind("<FocusOut>", add_placeholder)
+input_box.bind("<Return>", send_message)
+
+
+# ==================================================
+# 17. SEND BUTTON
+# ==================================================
+
+send_button = tk.Button(
+    bottom,
+    text="➤  Send",
+    font=("Segoe UI", 11, "bold"),
+    bg=BLUE,
+    fg=WHITE,
+    activebackground=PURPLE,
+    activeforeground=WHITE,
+    relief="flat",
+    cursor="hand2",
+    command=send_message
+)
+
+send_button.grid(
+    row=0,
+    column=1,
+    ipadx=20,
+    ipady=12
 )
 
 
 # ==================================================
-# 17. INITIAL STATUS
+# 18. FOOTER
 # ==================================================
 
-if client is None:
-
-    status_label.config(
-        text="API key missing. Set GROQ_API_KEY."
-    )
-
-
-# Start queue processor.
-root.after(40, process_ui_queue)
+tk.Label(
+    main,
+    text="DharunBot can make mistakes. Verify important information.",
+    font=("Segoe UI", 9),
+    fg=GREY,
+    bg=BG
+).grid(
+    row=3,
+    column=0,
+    pady=(0, 12)
+)
 
 
 # ==================================================
-# 18. START APPLICATION
+# 19. START APPLICATION
 # ==================================================
 
 input_box.focus_set()
+
+root.after(40, process_ui_queue)
 
 root.mainloop()
